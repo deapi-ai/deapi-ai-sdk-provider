@@ -606,3 +606,109 @@ describe('image input and tool choice', () => {
     expect(sentBody(fetchMock).tool_choice).toEqual({ type: 'function', function: { name: 'weather' } });
   });
 });
+
+describe('retries', () => {
+  function errorFetch(status: number, body: unknown, headers: Record<string, string> = {}): Mock {
+    return vi.fn(async () =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json', ...headers },
+      }),
+    );
+  }
+
+  async function failedCall(fetchMock: Mock): Promise<APICallError> {
+    const deapi = createDeAPI({ apiKey: 'sk-dp-test', fetch: fetchMock });
+    const error = await generateText({ model: deapi('seed-2.0-mini'), prompt: 'x' }).catch(
+      (e: unknown) => e,
+    );
+    expect(APICallError.isInstance(error)).toBe(true);
+    return error as APICallError;
+  }
+
+  it('does not retry a 5xx, which may already have been billed', async () => {
+    const fetchMock = errorFetch(502, { error: { message: 'Upstream failed.', type: 'server_error' } });
+
+    const error = await failedCall(fetchMock);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(error.statusCode).toBe(502);
+    expect(error.isRetryable).toBe(false);
+    expect(error.message).toBe('Upstream failed.');
+    expect(error.data).toEqual({ error: { message: 'Upstream failed.', type: 'server_error' } });
+  });
+
+  it('does not retry a network error', async () => {
+    const fetchMock = vi.fn(async () => {
+      throw new TypeError('fetch failed', { cause: new Error('socket hang up') });
+    });
+
+    const error = await failedCall(fetchMock);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(error.isRetryable).toBe(false);
+    expect(error.message).toContain('socket hang up');
+  });
+
+  it('still retries a 429 rate limit', async () => {
+    const fetchMock = errorFetch(
+      429,
+      { error: { message: 'Rate limit reached.', type: 'rate_limit_error', code: 'rate_limit_exceeded' } },
+      { 'retry-after-ms': '1' },
+    );
+
+    const deapi = createDeAPI({ apiKey: 'sk-dp-test', fetch: fetchMock });
+
+    const error = await generateText({ model: deapi('seed-2.0-mini'), prompt: 'x', maxRetries: 1 }).catch(
+      (e: unknown) => e,
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(error)).toContain('Rate limit reached.');
+  });
+
+  it('does not retry a 429 for missing balance', async () => {
+    for (const body of [
+      { error: { message: 'You exceeded your quota.', type: 'insufficient_quota' } },
+      { error: { message: 'Out of credit.', code: 'insufficient_quota' } },
+      { error: { message: 'Not enough balance.' } },
+    ]) {
+      const fetchMock = errorFetch(429, body, { 'retry-after-ms': '1' });
+
+      const error = await failedCall(fetchMock);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(error.statusCode).toBe(429);
+      expect(error.isRetryable).toBe(false);
+    }
+  });
+
+  it('does not retry a failed stream start', async () => {
+    const fetchMock = errorFetch(503, { error: { message: 'Overloaded.' } });
+    const deapi = createDeAPI({ apiKey: 'sk-dp-test', fetch: fetchMock });
+    let caught: unknown;
+
+    const result = streamText({
+      model: deapi('seed-2.0-mini'),
+      prompt: 'x',
+      onError: ({ error }) => {
+        caught = error;
+      },
+    });
+    await result.consumeStream();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(APICallError.isInstance(caught)).toBe(true);
+    expect((caught as APICallError).isRetryable).toBe(false);
+  });
+
+  it('leaves non-retryable errors as they are', async () => {
+    const fetchMock = errorFetch(400, { error: { message: 'Bad request.' } });
+
+    const error = await failedCall(fetchMock);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(error.statusCode).toBe(400);
+    expect(error.isRetryable).toBe(false);
+  });
+});

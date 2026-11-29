@@ -17,12 +17,20 @@ version may contain breaking changes).
 - Without streaming, the chat cost falls back to the `X-DeAPI-Cost` header
   when the body has no `usage.cost`.
 
+### Changed
+
+- **Chat calls are no longer retried after they may have run.** deAPI bills
+  every chat request and does not deduplicate retries, so 5xx answers,
+  timeouts and network errors from chat now come back with
+  `isRetryable: false` and the AI SDK does not repeat them. A 429 rate limit
+  is still retried; a 429 for missing balance is not.
+
 ### Documentation
 
 - README chat section: models without image input (`glm-5.3`, `hy3`), image
   input as base64 data URLs, `stopSequences` not supported on `glm-5.3` and
   `gpt-6-luna`, `none` to turn reasoning off, `maxOutputTokens` including
-  reasoning tokens, and retries being billed as new requests.
+  reasoning tokens, and which chat errors are retried.
 
 ## 0.4.0
 

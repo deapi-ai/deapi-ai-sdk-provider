@@ -98,7 +98,7 @@ Model differences worth knowing:
 - **Images:** every model except `glm-5.3` and `hy3` takes image input (see [Images in chat](#images-in-chat)).
 - **`stopSequences`:** not supported on `glm-5.3` and `gpt-6-luna`.
 - **Structured output:** `glm-5.3` has no `json_schema` mode; the provider works around it (see [below](#tools-and-structured-output)).
-- **Retries are billed:** deAPI does not deduplicate chat requests, so every retry is a new, paid request. The AI SDK retries failed calls (429, 5xx) twice by default; pass `maxRetries: 0` to retry on your own terms.
+- **No automatic retries after the request may have run:** deAPI does not deduplicate chat requests, so a retry is a new, paid request. The provider therefore marks 5xx answers, timeouts and network errors as not retryable, and the AI SDK does not repeat them; only a 429 rate limit is retried (a 429 for missing balance is not). Retry such errors yourself if you accept paying twice.
 
 ### Cost of every call
 
