@@ -9,10 +9,11 @@ version may contain breaking changes).
 ### Added
 
 - **Seed reasoning state in multi-turn chats.** `reasoning_details` returned
-  by the `seed-2.x` models (also in the last stream delta) is kept on the
-  reasoning part of the answer and in `providerMetadata.deapi.reasoningDetails`,
-  and sent back on that assistant message in the next turn when
-  `response.messages` is passed back. A message-level
+  by `seed-2.0-lite`, `seed-2.0-pro` and `seed-2.1-turbo` (also in the last
+  stream delta) is kept on the reasoning part of the answer and in
+  `providerMetadata.deapi.reasoningDetails`, and sent back on that assistant
+  message in the next turn when `response.messages` is passed back. A
+  message-level
   `providerOptions.deapi.reasoningDetails` works too.
 - Without streaming, the chat cost falls back to the `X-DeAPI-Cost` header
   when the body has no `usage.cost`.

@@ -443,7 +443,7 @@ describe('seed reasoning_details', () => {
   it('keeps reasoning_details that comes without reasoning text', async () => {
     const fetchMock = jsonFetch(200, seedCompletion({ content: 'Paris.', reasoning_details: DETAILS }));
     const deapi = createDeAPI({ apiKey: 'sk-dp-test', fetch: fetchMock });
-    const model = deapi('seed-2.0-mini');
+    const model = deapi('seed-2.0-lite');
 
     const first = await generateText({ model, prompt: 'Capital of France?' });
     expect(first.text).toBe('Paris.');

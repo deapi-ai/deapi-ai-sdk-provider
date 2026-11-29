@@ -175,7 +175,7 @@ The reasoning comes back as `reasoningText` (and as reasoning parts in `streamTe
 
 #### Multi-turn conversations with seed models
 
-The `seed-2.x` models return an encrypted reasoning state (`reasoning_details`) that has to come back with their answer in the next turn. The provider keeps it on the reasoning part of the answer, so passing `response.messages` back is enough:
+`seed-2.0-lite`, `seed-2.0-pro` and `seed-2.1-turbo` return an encrypted reasoning state (`reasoning_details`) that has to come back with their answer in the next turn (`seed-2.0-mini` does not return one). The provider keeps it on the reasoning part of the answer, so passing `response.messages` back is enough:
 
 ```ts
 const first = await generateText({ model: deapi('seed-2.1-turbo'), prompt: 'Plan a 3-day trip to Kraków.' });

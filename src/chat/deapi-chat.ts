@@ -103,8 +103,8 @@ function storedReasoningDetails(
 }
 
 /**
- * Sends the encrypted reasoning state back. Seed models return
- * `reasoning_details` with each answer and expect it unchanged on that
+ * Sends the encrypted reasoning state back. Some seed models (`seed-2.0-lite`,
+ * `seed-2.0-pro`, `seed-2.1-turbo`) return `reasoning_details` with each answer and expect it unchanged on that
  * assistant message in the next turn. The provider keeps it on the reasoning
  * part (`providerMetadata.deapi.reasoningDetails`), which the AI SDK carries
  * into `response.messages`; here it goes back onto the assistant message as
@@ -245,7 +245,7 @@ const REASONING_STATE_PART_ID = 'deapi-reasoning-details';
  *
  * - models without `json_schema` support get the schema of a structured-output
  *   call as a system message (see {@link schemaToPrompt});
- * - `reasoning_details` (seed models) is kept on the reasoning part and sent
+ * - `reasoning_details` (some seed models) is kept on the reasoning part and sent
  *   back on the assistant message in the next turn;
  * - a non-streaming answer without `usage.cost` takes the cost from the
  *   `X-DeAPI-Cost` header;
@@ -371,7 +371,7 @@ function metadata(
  * response body and, when streaming, in the final usage chunk (the model always
  * asks for that chunk with `stream_options.include_usage`).
  *
- * Also reads the encrypted reasoning state of seed models
+ * Also reads the encrypted reasoning state of some seed models
  * (`reasoning_details`) into `providerMetadata.deapi.reasoningDetails`;
  * {@link withDeAPIChatDefaults} moves it onto the reasoning part.
  */
