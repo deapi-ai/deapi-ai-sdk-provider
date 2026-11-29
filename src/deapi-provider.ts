@@ -40,7 +40,7 @@ import {
   type DeAPIChatModelId,
   deapiChatMetadataExtractor,
   supportsJsonSchema,
-  withJsonSchemaInstruction,
+  withDeAPIChatDefaults,
 } from './chat/deapi-chat';
 import {
   type DeAPIListModelsOptions,
@@ -348,7 +348,7 @@ export function createDeAPI(
       metadataExtractor: deapiChatMetadataExtractor,
       supportsStructuredOutputs: jsonSchema,
     });
-    return jsonSchema ? model : withJsonSchemaInstruction(model);
+    return withDeAPIChatDefaults(model, { jsonSchema });
   };
 
   const provider = (modelId: DeAPIChatModelId): LanguageModelV4 =>

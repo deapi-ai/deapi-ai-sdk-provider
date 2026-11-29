@@ -93,6 +93,13 @@ console.log(providerMetadata?.deapi?.cost); // USD charged for this call, e.g. 0
 
 Chat models: `deepseek-v4.1-flash`, `deepseek-v4.1-flash:economy`, `glm-5.3`, `glm-5.3-flash`, `gpt-6-luna`, `hy3`, `kimi-k3`, `qwen3.8-flash`, `qwen3.8-max`, `seed-2.0-lite`, `seed-2.0-mini`, `seed-2.0-pro`, `seed-2.1-turbo`. Limits, prices and supported parameters per model are in [deAPI's chat reference](https://docs.deapi.ai/openai-compatibility#chat-completions-llms) and in [`listModels()`](#listing-models).
 
+Model differences worth knowing:
+
+- **Images:** every model except `glm-5.3` and `hy3` takes image input (see [Images in chat](#images-in-chat)).
+- **`stopSequences`:** not supported on `glm-5.3` and `gpt-6-luna`.
+- **Structured output:** `glm-5.3` has no `json_schema` mode; the provider works around it (see [below](#tools-and-structured-output)).
+- **Retries are billed:** deAPI does not deduplicate chat requests, so every retry is a new, paid request. The AI SDK retries failed calls (429, 5xx) twice by default; pass `maxRetries: 0` to retry on your own terms.
+
 ### Cost of every call
 
 deAPI reports what it charged for each call, in USD, and the provider returns it as `providerMetadata.deapi.cost`, for `generateText` and `streamText` alike. When streaming, the provider always asks for the final usage chunk (`stream_options.include_usage`), which carries the amount:
@@ -108,6 +115,8 @@ const result = streamText({
 for await (const delta of result.textStream) process.stdout.write(delta);
 console.log((await result.providerMetadata)?.deapi?.cost);
 ```
+
+Without streaming, the provider falls back to the `X-DeAPI-Cost` response header when the body carries no `usage.cost`.
 
 ### Tools and structured output
 
@@ -162,7 +171,47 @@ const result = await generateText({
 });
 ```
 
-The reasoning comes back as `reasoningText` (and as reasoning parts in `streamText`), and reasoning tokens count as output and are billed. Models differ in the levels they accept: `glm-5.3` takes only `low`, `high` and `max` and cannot turn thinking off, and `gpt-6-luna` has no `minimal`. An unsupported level is rejected with a 400 that lists the accepted values. With reasoning on, leave room in `maxOutputTokens`: a low limit can end the answer before any text arrives.
+The reasoning comes back as `reasoningText` (and as reasoning parts in `streamText`), and reasoning tokens count as output and are billed. `none` (and `minimal`) turn thinking off, which is the cheapest and fastest choice for simple prompts. Models differ in the levels they accept: `glm-5.3` takes only `low`, `high` and `max` and cannot turn thinking off, and `gpt-6-luna` has no `minimal`. An unsupported level is rejected with a 400 that lists the accepted values. With reasoning on, leave room in `maxOutputTokens`: it includes the reasoning tokens, so a low limit can end the answer before any text arrives.
+
+#### Multi-turn conversations with seed models
+
+The `seed-2.x` models return an encrypted reasoning state (`reasoning_details`) that has to come back with their answer in the next turn. The provider keeps it on the reasoning part of the answer, so passing `response.messages` back is enough:
+
+```ts
+const first = await generateText({ model: deapi('seed-2.1-turbo'), prompt: 'Plan a 3-day trip to Kraków.' });
+
+const second = await generateText({
+  model: deapi('seed-2.1-turbo'),
+  messages: [
+    { role: 'user', content: 'Plan a 3-day trip to Kraków.' },
+    ...first.response.messages, // carries reasoning_details
+    { role: 'user', content: 'Make day 2 rainy-day friendly.' },
+  ],
+});
+```
+
+The same works with `streamText` (`(await result.response).messages`). The state is also available as `providerMetadata.deapi.reasoningDetails`; for messages you store yourself, put it back as `providerOptions: { deapi: { reasoningDetails } }` on the assistant message.
+
+### Images in chat
+
+Models with image input take images as message parts. The provider sends them as base64 data URLs, the form deAPI reads reliably; for an image URL the AI SDK downloads the file first.
+
+```ts
+import { readFile } from 'node:fs/promises';
+
+const { text } = await generateText({
+  model: deapi('qwen3.8-flash'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'What is in this picture?' },
+        { type: 'image', image: await readFile('./photo.jpg'), mediaType: 'image/jpeg' },
+      ],
+    },
+  ],
+});
+```
 
 ## Listing models
 
@@ -353,7 +402,7 @@ The slugs in this README (`Flux1schnell`, `Flux_2_Klein_4B_BF16`, `ZImageTurbo_I
 
 ## Limitations
 
-- **Chat:** no text completions (`/completions`) and no Responses API; `glm-5.3` gets structured output through `json_object` and a schema in the prompt (see above). Seed models return an encrypted reasoning state (`reasoning_details`) that this provider does not send back on the next turn; multi-turn conversations work, without that continuity.
+- **Chat:** no text completions (`/completions`) and no Responses API; `glm-5.3` gets structured output through `json_object` and a schema in the prompt (see above).
 - **No inpainting.** Image editing takes input images and an instruction; a `mask` throws `UnsupportedFunctionalityError`.
 - **No streaming outside chat.** Image, video, audio and embedding calls return one complete result.
 - **Video:** one first-frame image at most; no last-frame, reference, audio, fps, or seed controls (see above).

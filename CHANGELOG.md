@@ -4,6 +4,26 @@ All notable changes to `@deapi/ai-sdk-provider` are documented here. The project
 follows [semantic versioning](https://semver.org/) (while in `0.x`, a minor
 version may contain breaking changes).
 
+## Unreleased
+
+### Added
+
+- **Seed reasoning state in multi-turn chats.** `reasoning_details` returned
+  by the `seed-2.x` models (also in the last stream delta) is kept on the
+  reasoning part of the answer and in `providerMetadata.deapi.reasoningDetails`,
+  and sent back on that assistant message in the next turn when
+  `response.messages` is passed back. A message-level
+  `providerOptions.deapi.reasoningDetails` works too.
+- Without streaming, the chat cost falls back to the `X-DeAPI-Cost` header
+  when the body has no `usage.cost`.
+
+### Documentation
+
+- README chat section: models without image input (`glm-5.3`, `hy3`), image
+  input as base64 data URLs, `stopSequences` not supported on `glm-5.3` and
+  `gpt-6-luna`, `none` to turn reasoning off, `maxOutputTokens` including
+  reasoning tokens, and retries being billed as new requests.
+
 ## 0.4.0
 
 ### Added

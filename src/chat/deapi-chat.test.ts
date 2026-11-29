@@ -331,4 +331,278 @@ describe('deapiChatMetadataExtractor', () => {
     stream.processChunk({ choices: [] });
     expect(stream.buildMetadata()).toEqual({ deapi: { cost: 0.5 } });
   });
+
+  it('reads reasoning_details only from a well-formed first choice', async () => {
+    const details = [{ type: 'reasoning.encrypted', data: 't' }];
+    for (const parsedBody of [
+      { choices: 'x' },
+      { choices: [] },
+      { choices: [null] },
+      { choices: [{ message: null }] },
+      { choices: [{ message: 'x' }] },
+      { choices: [{ message: { reasoning_details: [] } }] },
+      { choices: [{ message: { reasoning_details: 'x' } }] },
+      { choices: [{ delta: { reasoning_details: details } }] },
+    ]) {
+      expect(await deapiChatMetadataExtractor.extractMetadata({ parsedBody })).toBeUndefined();
+    }
+    expect(
+      await deapiChatMetadataExtractor.extractMetadata({
+        parsedBody: { choices: [{ message: { reasoning_details: details } }] },
+      }),
+    ).toEqual({ deapi: { reasoningDetails: details } });
+
+    const stream = deapiChatMetadataExtractor.createStreamExtractor();
+    stream.processChunk({ choices: [{ delta: { reasoning_details: details } }] });
+    stream.processChunk({ choices: [{ delta: { reasoning_details: details } }] });
+    expect(stream.buildMetadata()).toEqual({ deapi: { reasoningDetails: [...details, ...details] } });
+  });
+});
+
+describe('reasoning', () => {
+  it('sends none and max from provider options and the reasoning option', async () => {
+    const fetchMock = jsonFetch(200, completion());
+    const deapi = createDeAPI({ apiKey: 'sk-dp-test', fetch: fetchMock });
+
+    await generateText({
+      model: deapi('seed-2.0-mini'),
+      prompt: 'x',
+      providerOptions: { deapi: { reasoningEffort: 'none' } },
+    });
+    expect(sentBody(fetchMock).reasoning_effort).toBe('none');
+
+    await generateText({ model: deapi('qwen3.8-flash'), prompt: 'x', reasoning: 'none' });
+    expect(sentBody(fetchMock).reasoning_effort).toBe('none');
+
+    await generateText({ model: deapi('kimi-k3'), prompt: 'x', reasoning: 'max' });
+    expect(sentBody(fetchMock).reasoning_effort).toBe('max');
+
+    await generateText({ model: deapi('qwen3.8-flash'), prompt: 'x' });
+    expect(sentBody(fetchMock)).not.toHaveProperty('reasoning_effort');
+  });
+
+  it('streams reasoning_content as reasoning parts', async () => {
+    const fetchMock = sseFetch([
+      chunk({ role: 'assistant', reasoning_content: '13:15 - 09:47' }),
+      chunk({ reasoning_content: ' = 3h28m' }),
+      chunk({ content: '208' }),
+      chunk({}, 'stop'),
+      USAGE_CHUNK,
+    ]);
+    const deapi = createDeAPI({ apiKey: 'sk-dp-test', fetch: fetchMock });
+
+    const result = streamText({ model: deapi('qwen3.8-flash'), prompt: 'x' });
+
+    expect(await result.text).toBe('208');
+    expect(await result.reasoningText).toBe('13:15 - 09:47 = 3h28m');
+  });
+});
+
+describe('seed reasoning_details', () => {
+  const DETAILS = [{ type: 'reasoning.encrypted', format: 'deapi-v1', data: 'tok-1' }];
+
+  function seedCompletion(message: Record<string, unknown>) {
+    return completion({
+      model: 'seed-2.1-turbo',
+      choices: [{ index: 0, message: { role: 'assistant', ...message }, finish_reason: 'stop' }],
+    });
+  }
+
+  it('keeps reasoning_details from generateText and sends it back on the next turn', async () => {
+    const fetchMock = jsonFetch(
+      200,
+      seedCompletion({ content: 'Paris.', reasoning_content: 'Capital of France.', reasoning_details: DETAILS }),
+    );
+    const deapi = createDeAPI({ apiKey: 'sk-dp-test', fetch: fetchMock });
+    const model = deapi('seed-2.1-turbo');
+
+    const first = await generateText({ model, prompt: 'Capital of France?' });
+    expect(first.reasoningText).toBe('Capital of France.');
+    expect(first.providerMetadata?.deapi?.reasoningDetails).toEqual(DETAILS);
+
+    await generateText({
+      model,
+      messages: [
+        { role: 'user', content: 'Capital of France?' },
+        ...first.response.messages,
+        { role: 'user', content: 'And of Spain?' },
+      ],
+    });
+
+    const messages = sentBody(fetchMock).messages as Array<Record<string, unknown>>;
+    expect(messages[1]).toEqual({
+      role: 'assistant',
+      content: 'Paris.',
+      reasoning_content: 'Capital of France.',
+      reasoning_details: DETAILS,
+    });
+    expect(messages[0]).not.toHaveProperty('reasoning_details');
+    expect(messages[2]).not.toHaveProperty('reasoning_details');
+  });
+
+  it('keeps reasoning_details that comes without reasoning text', async () => {
+    const fetchMock = jsonFetch(200, seedCompletion({ content: 'Paris.', reasoning_details: DETAILS }));
+    const deapi = createDeAPI({ apiKey: 'sk-dp-test', fetch: fetchMock });
+    const model = deapi('seed-2.0-mini');
+
+    const first = await generateText({ model, prompt: 'Capital of France?' });
+    expect(first.text).toBe('Paris.');
+    expect(first.reasoningText ?? '').toBe('');
+
+    await generateText({
+      model,
+      messages: [{ role: 'user', content: 'Capital of France?' }, ...first.response.messages, { role: 'user', content: 'Spain?' }],
+    });
+
+    const assistant = (sentBody(fetchMock).messages as Array<Record<string, unknown>>)[1];
+    expect(assistant).toEqual({ role: 'assistant', content: 'Paris.', reasoning_details: DETAILS });
+  });
+
+  it('keeps reasoning_details from the last stream delta and sends it back', async () => {
+    const fetchMock = sseFetch([
+      chunk({ role: 'assistant', reasoning_content: 'Capital of France.' }),
+      chunk({ content: 'Paris.' }),
+      chunk({ reasoning_details: DETAILS }, 'stop'),
+      USAGE_CHUNK,
+    ]);
+    const deapi = createDeAPI({ apiKey: 'sk-dp-test', fetch: fetchMock });
+    const model = deapi('seed-2.1-turbo');
+
+    const first = streamText({ model, prompt: 'Capital of France?' });
+    expect(await first.text).toBe('Paris.');
+    expect(await first.reasoningText).toBe('Capital of France.');
+    expect((await first.providerMetadata)?.deapi).toEqual({ cost: 0.00000918, reasoningDetails: DETAILS });
+
+    const second = jsonFetch(200, seedCompletion({ content: 'Madrid.' }));
+    const next = createDeAPI({ apiKey: 'sk-dp-test', fetch: second });
+    await generateText({
+      model: next('seed-2.1-turbo'),
+      messages: [
+        { role: 'user', content: 'Capital of France?' },
+        ...(await first.response).messages,
+        { role: 'user', content: 'And of Spain?' },
+      ],
+    });
+
+    expect((sentBody(second).messages as Array<Record<string, unknown>>)[1]).toEqual({
+      role: 'assistant',
+      content: 'Paris.',
+      reasoning_content: 'Capital of France.',
+      reasoning_details: DETAILS,
+    });
+  });
+
+  it('takes reasoning_details from message-level provider options too', async () => {
+    const fetchMock = jsonFetch(200, seedCompletion({ content: 'Madrid.' }));
+    const deapi = createDeAPI({ apiKey: 'sk-dp-test', fetch: fetchMock });
+
+    await generateText({
+      model: deapi('seed-2.0-pro'),
+      messages: [
+        { role: 'user', content: 'Capital of France?' },
+        { role: 'assistant', content: 'Paris.', providerOptions: { deapi: { reasoningDetails: DETAILS } } },
+        { role: 'user', content: 'And of Spain?' },
+      ],
+    });
+
+    expect((sentBody(fetchMock).messages as Array<Record<string, unknown>>)[1]).toEqual({
+      role: 'assistant',
+      content: 'Paris.',
+      reasoning_details: DETAILS,
+    });
+  });
+
+  it('sends nothing extra for models without reasoning_details', async () => {
+    const fetchMock = jsonFetch(200, completion());
+    const deapi = createDeAPI({ apiKey: 'sk-dp-test', fetch: fetchMock });
+    const model = deapi('deepseek-v4.1-flash');
+
+    const first = await generateText({ model, prompt: 'Say hi.' });
+    expect(first.providerMetadata?.deapi).toEqual({ cost: 0.0000099 });
+
+    await generateText({ model, messages: [{ role: 'user', content: 'Say hi.' }, ...first.response.messages] });
+    expect((sentBody(fetchMock).messages as Array<Record<string, unknown>>)[1]).toEqual({
+      role: 'assistant',
+      content: 'Hi there!',
+    });
+  });
+});
+
+describe('cost header', () => {
+  function headerFetch(body: unknown, cost: string): Mock {
+    return vi.fn(async () =>
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'content-type': 'application/json', 'x-deapi-cost': cost },
+      }),
+    );
+  }
+
+  it('takes the cost from X-DeAPI-Cost when the body has no usage.cost', async () => {
+    const deapi = createDeAPI({ apiKey: 'sk-dp-test', fetch: headerFetch(completion({}, null), '0.0000123') });
+    const result = await generateText({ model: deapi('seed-2.0-mini'), prompt: 'x' });
+    expect(result.providerMetadata?.deapi?.cost).toBe(0.0000123);
+  });
+
+  it('prefers usage.cost and ignores an unreadable header', async () => {
+    const both = createDeAPI({ apiKey: 'sk-dp-test', fetch: headerFetch(completion(), '0.5') });
+    expect((await generateText({ model: both('seed-2.0-mini'), prompt: 'x' })).providerMetadata?.deapi?.cost).toBe(
+      0.0000099,
+    );
+
+    const bad = createDeAPI({ apiKey: 'sk-dp-test', fetch: headerFetch(completion({}, null), 'n/a') });
+    expect((await generateText({ model: bad('seed-2.0-mini'), prompt: 'x' })).providerMetadata?.deapi?.cost).toBeUndefined();
+  });
+});
+
+describe('image input and tool choice', () => {
+  it('sends an image as a base64 data URL in image_url', async () => {
+    const fetchMock = jsonFetch(200, completion());
+    const deapi = createDeAPI({ apiKey: 'sk-dp-test', fetch: fetchMock });
+
+    await generateText({
+      model: deapi('qwen3.8-flash'),
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'What is in the picture?' },
+            { type: 'image', image: new Uint8Array([137, 80, 78, 71]), mediaType: 'image/png' },
+          ],
+        },
+      ],
+    });
+
+    expect((sentBody(fetchMock).messages as Array<Record<string, unknown>>)[0]).toEqual({
+      role: 'user',
+      content: [
+        { type: 'text', text: 'What is in the picture?' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw==' } },
+      ],
+    });
+  });
+
+  it('downloads image URLs itself instead of passing them to deAPI', () => {
+    const deapi = createDeAPI({ apiKey: 'sk-dp-test' });
+    expect(deapi('qwen3.8-flash').supportedUrls).toEqual({});
+  });
+
+  it('sends a named tool choice as an OpenAI function choice', async () => {
+    const fetchMock = jsonFetch(200, completion());
+    const deapi = createDeAPI({ apiKey: 'sk-dp-test', fetch: fetchMock });
+
+    await generateText({
+      model: deapi('deepseek-v4.1-flash'),
+      prompt: 'Weather in Warsaw?',
+      tools: {
+        weather: tool({
+          inputSchema: jsonSchema<{ city: string }>({ type: 'object', properties: { city: { type: 'string' } } }),
+        }),
+      },
+      toolChoice: { type: 'tool', toolName: 'weather' },
+      // The mocked answer has no tool call, which the AI SDK reports as an error.
+    }).catch(() => undefined);
+
+    expect(sentBody(fetchMock).tool_choice).toEqual({ type: 'function', function: { name: 'weather' } });
+  });
 });
