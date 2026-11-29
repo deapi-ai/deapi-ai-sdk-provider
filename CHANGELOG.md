@@ -8,6 +8,16 @@ version may contain breaking changes).
 
 ### Added
 
+- **Web search tools.** `deapi.tools.webSearch()` and
+  `deapi.tools.webContents()` return AI SDK tools for `generateText` and
+  `streamText`: the model searches the web and reads pages through deAPI's
+  native web endpoints (`/api/v2/web/search`, `/api/v2/web/contents`) with the
+  same API key. Each result carries the `cost` of the call; web contents keep
+  pages that could not be read with their `status` (and `reason`). Settings
+  that change the price (`mode`, `limit`, `include`, content options) are set
+  in code, not by the model. A failed call is not retried except a plain 429.
+  Web search is in limited availability; accounts without access get a 404.
+
 - **Seed reasoning state in multi-turn chats.** `reasoning_details` returned
   by `seed-2.0-lite`, `seed-2.0-pro` and `seed-2.1-turbo` (also in the last
   stream delta) is kept on the reasoning part of the answer and in

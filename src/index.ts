@@ -7,7 +7,17 @@
  * `DEAPI_API_KEY`.
  */
 export { createDeAPI, deapi, listDeAPIModels } from './deapi-provider';
-export type { DeAPIProvider } from './deapi-provider';
+export type { DeAPIProvider, DeAPITools } from './deapi-provider';
+export type {
+  DeAPIWebContentsInput,
+  DeAPIWebContentsToolOptions,
+  DeAPIWebPage,
+  DeAPIWebQueryOption,
+  DeAPIWebSearchInput,
+  DeAPIWebSearchToolOptions,
+  DeAPIWebTextOption,
+  DeAPIWebToolResult,
+} from './web/deapi-web-tools';
 export type { DeAPIChatModelId, DeAPIChatOptions } from './chat/deapi-chat';
 export type {
   DeAPIListModelsOptions,

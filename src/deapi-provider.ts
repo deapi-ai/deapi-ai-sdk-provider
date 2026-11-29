@@ -50,6 +50,37 @@ import {
 import { DeAPISpeechModel } from './speech/deapi-speech-model';
 import { DeAPITranscriptionModel } from './transcription/deapi-transcription-model';
 import { DeAPIVideoModel } from './video/deapi-video-model';
+import {
+  type DeAPIWebContentsInput,
+  type DeAPIWebContentsToolOptions,
+  type DeAPIWebSearchInput,
+  type DeAPIWebSearchToolOptions,
+  type DeAPIWebToolResult,
+  createDeAPIWebContentsTool,
+  createDeAPIWebSearchTool,
+} from './web/deapi-web-tools';
+import type { Tool } from '@ai-sdk/provider-utils';
+
+/**
+ * AI SDK tools backed by deAPI, for `generateText` / `streamText` with any
+ * model (`tools: { webSearch: deapi.tools.webSearch() }`).
+ */
+export interface DeAPITools {
+  /**
+   * Web search (`POST /web/search` on deAPI's native API): ranked results
+   * with their content and the `cost` of the call.
+   */
+  webSearch(
+    options?: DeAPIWebSearchToolOptions,
+  ): Tool<DeAPIWebSearchInput, DeAPIWebToolResult>;
+  /**
+   * Web contents (`POST /web/contents` on deAPI's native API): the content of
+   * known pages, each with its own `status`, and the `cost` of the call.
+   */
+  webContents(
+    options?: DeAPIWebContentsToolOptions,
+  ): Tool<DeAPIWebContentsInput, DeAPIWebToolResult>;
+}
 
 /**
  * Maximum number of strings per `POST /embeddings` request. Larger inputs are
@@ -142,6 +173,12 @@ export interface DeAPIProvider extends ProviderV4 {
 
   /** Alias for {@link DeAPIProvider.transcriptionModel}. */
   transcription(modelId: DeAPITranscriptionModelId): TranscriptionModelV4;
+
+  /**
+   * AI SDK tools: `webSearch()` and `webContents()`. They call deAPI's native
+   * API with the same key; web search is in limited availability.
+   */
+  readonly tools: DeAPITools;
 }
 
 /**
@@ -354,6 +391,15 @@ export function createDeAPI(
   const provider = (modelId: DeAPIChatModelId): LanguageModelV4 =>
     languageModel(modelId);
 
+  // The web tools resolve the key lazily too, and use the user's fetch as is:
+  // the auth-injecting wrapper above only adds the key for the OpenAI-
+  // compatible origin.
+  const webConfig = { headers: resolveHeaders, fetch: settings.fetch };
+  const tools: DeAPITools = {
+    webSearch: (options) => createDeAPIWebSearchTool(webConfig, options),
+    webContents: (options) => createDeAPIWebContentsTool(webConfig, options),
+  };
+
   return Object.assign(provider, {
     specificationVersion: 'v4' as const,
     languageModel,
@@ -370,6 +416,7 @@ export function createDeAPI(
     video: videoModel,
     speech: speechModel,
     transcription: transcriptionModel,
+    tools,
   });
 }
 

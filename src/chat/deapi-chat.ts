@@ -1,4 +1,3 @@
-import { APICallError } from '@ai-sdk/provider';
 import type {
   JSONValue,
   LanguageModelV4,
@@ -9,6 +8,7 @@ import type {
   SharedV4ProviderMetadata,
 } from '@ai-sdk/provider';
 import type { MetadataExtractor } from '@ai-sdk/openai-compatible';
+import { guardRetries } from '../deapi-retry';
 
 /**
  * Known chat model ids on deAPI's OpenAI-compatible surface. The id type stays
@@ -191,52 +191,6 @@ function costFromHeader(
   return Number.isFinite(cost) ? cost : undefined;
 }
 
-/** True for a 429 that means "no balance", not "slow down". */
-function isOutOfBalance(error: APICallError): boolean {
-  const body = error.data as
-    | { error?: { code?: unknown; type?: unknown } }
-    | undefined;
-  const code = body?.error?.code;
-  const type = body?.error?.type;
-  return (
-    code === 'insufficient_quota' ||
-    type === 'insufficient_quota' ||
-    /insufficient (?:balance|quota)|not enough balance/i.test(error.message)
-  );
-}
-
-/**
- * Chat requests are not deduplicated by deAPI: a retried request is a new,
- * billed one, even when the first attempt failed after the model ran. So a
- * failed chat call is retryable by the AI SDK only when it was certainly not
- * served: a 429 rate limit. 5xx answers, timeouts and network errors, and a
- * 429 for missing balance, are marked not retryable.
- */
-function withoutBilledRetries(error: unknown): unknown {
-  if (!APICallError.isInstance(error) || !error.isRetryable) return error;
-  if (error.statusCode === 429 && !isOutOfBalance(error)) return error;
-  return new APICallError({
-    message: error.message,
-    url: error.url,
-    requestBodyValues: error.requestBodyValues,
-    statusCode: error.statusCode,
-    responseHeaders: error.responseHeaders,
-    responseBody: error.responseBody,
-    cause: error.cause,
-    isRetryable: false,
-    data: error.data,
-  });
-}
-
-/** Runs a model call, applying {@link withoutBilledRetries} to its error. */
-async function guardRetries<T>(call: () => PromiseLike<T>): Promise<T> {
-  try {
-    return await call();
-  } catch (error) {
-    throw withoutBilledRetries(error);
-  }
-}
-
 /** Stream part id of the reasoning part that carries `reasoningDetails`. */
 const REASONING_STATE_PART_ID = 'deapi-reasoning-details';
 
@@ -250,7 +204,7 @@ const REASONING_STATE_PART_ID = 'deapi-reasoning-details';
  * - a non-streaming answer without `usage.cost` takes the cost from the
  *   `X-DeAPI-Cost` header;
  * - failed calls are retryable only on a 429 rate limit (see
- *   {@link withoutBilledRetries}).
+ *   `guardRetries`).
  *
  * All other members are forwarded unchanged.
  */

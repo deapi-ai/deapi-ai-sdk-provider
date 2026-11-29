@@ -1,6 +1,6 @@
 # @deapi/ai-sdk-provider
 
-OpenAI-compatible inference for open-source models — a community [Vercel AI SDK](https://ai-sdk.dev) provider for [deAPI](https://deapi.ai). Version `0.4.0` targets **AI SDK 7** (specification V4) and covers **chat** (13 open models, with streaming, tools, structured output, reasoning and the cost of every call), **image generation and editing**, **video generation**, **embeddings**, **speech** (text-to-speech), and **transcription** (speech-to-text).
+OpenAI-compatible inference for open-source models — a community [Vercel AI SDK](https://ai-sdk.dev) provider for [deAPI](https://deapi.ai). Version `0.4.0` targets **AI SDK 7** (specification V4) and covers **chat** (13 open models, with streaming, tools, structured output, reasoning and the cost of every call), **image generation and editing**, **video generation**, **embeddings**, **speech** (text-to-speech), **transcription** (speech-to-text), and **web search tools** for agents.
 
 [![npm version](https://img.shields.io/npm/v/@deapi/ai-sdk-provider.svg)](https://www.npmjs.com/package/@deapi/ai-sdk-provider)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
@@ -73,6 +73,8 @@ The provider exposes both canonical methods and short aliases — all are public
 | `deapi.embeddingModel(id)` | `deapi.embedding(id)` | embedding model | `embed`, `embedMany` |
 | `deapi.speechModel(id)` | `deapi.speech(id)` | speech model | `generateSpeech` |
 | `deapi.transcriptionModel(id)` | `deapi.transcription(id)` | transcription model | `transcribe` |
+
+`deapi.tools.webSearch()` and `deapi.tools.webContents()` return AI SDK tools for `generateText` and `streamText` (see [Web search tools](#web-search-tools)).
 
 The examples below use the short aliases.
 
@@ -212,6 +214,39 @@ const { text } = await generateText({
   ],
 });
 ```
+
+## Web search tools
+
+`deapi.tools.webSearch()` and `deapi.tools.webContents()` are AI SDK tools: give them to `generateText` or `streamText` and the model can search the web and read pages, with any chat model.
+
+```ts
+import { generateText, stepCountIs } from 'ai';
+import { deapi } from '@deapi/ai-sdk-provider';
+
+const { text, steps } = await generateText({
+  model: deapi('qwen3.8-flash'),
+  prompt: 'What changed in the latest FLUX image model release? Cite your sources.',
+  tools: {
+    webSearch: deapi.tools.webSearch({ mode: 'balanced', limit: 5 }),
+    webContents: deapi.tools.webContents(),
+  },
+  stopWhen: stepCountIs(5),
+});
+
+console.log(text);
+
+// What each web call cost, in USD.
+for (const step of steps) {
+  for (const result of step.toolResults) console.log(result.toolName, result.output.cost);
+}
+```
+
+- **`webSearch`**: the model sends the query (and, optionally, a goal, domain filters and dates); it gets ranked pages with `url`, `title`, the metadata each page has, and by default the passages most relevant to the query (`excerpts`, included in the search price). What changes the price stays with you: `mode` (`quick` or `balanced`), `limit`, and `include` (`text`, `excerpts`, `summary`, `freshnessHours`). `onlyDomains`, `skipDomains` and `country` set by you override the model.
+- **`webContents`**: the model sends URLs (and, optionally, what it is looking for); it gets each page's text by default, or the `text`, `excerpts` and `summary` you choose. Every page comes back with its own `status`: pages that could not be read (`not_found`, `timeout`, `unknown` with a `reason`, …) stay in the result and are not charged.
+- Each tool result carries `cost`: what deAPI charged for that call, in USD. Prices and limits are on deAPI's [Web Search](https://docs.deapi.ai/api/v2/web/search) and [Web Contents](https://docs.deapi.ai/api/v2/web/contents) pages.
+- The tools call deAPI's native API (`https://api.deapi.ai/api/v2/web/search` and `/web/contents`) with the same API key, resolved when a tool runs. They are the only part of this package outside the OpenAI-compatible endpoint, because web search exists only there.
+- Web search is in limited availability; accounts without access get a 404. The tool then throws an `APICallError` saying so.
+- A failed web call is not retried, except a plain 429 rate limit: every call is billed on its own.
 
 ## Listing models
 
@@ -431,11 +466,13 @@ This package adds the cost of every chat call in `providerMetadata`, model listi
 - It must not contain embedded credentials, a query string, or a fragment.
 - The deAPI **native** surface (`/api/v2`) is **rejected** — it is not OpenAI-compatible and cannot be used as the provider's base URL.
 
+The [web search tools](#web-search-tools) are the one exception: they always call `https://api.deapi.ai/api/v2`, independent of `baseURL`.
+
 ## Security
 
 Errors thrown by this provider are AI SDK `APICallError` instances. These carry `responseBody` and `requestBodyValues` (which includes your prompt / input). Do **not** blindly log full error objects in production — they may contain user input. The Bearer API key is never included in error objects or logs.
 
-**The key only goes to deAPI.** The `Authorization` header and your custom `headers` are added only to requests for the origin of the configured `baseURL`. Other requests made through the provider (for example downloading an input image URL) are sent without them.
+**The key only goes to deAPI.** The `Authorization` header and your custom `headers` are added only to requests for the origin of the configured `baseURL`, and, from the web search tools, to `https://api.deapi.ai`. Other requests made through the provider (for example downloading an input image URL) are sent without them.
 
 **No automatic redirect following.** Requests to deAPI use `redirect: 'manual'`, so the provider does **not** auto-follow HTTP redirects (3xx). This prevents your `Bearer` API key from being silently replayed to a different origin via a redirect. A redirect response surfaces as an error rather than being followed.
 

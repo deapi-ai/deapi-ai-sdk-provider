@@ -29,10 +29,11 @@ that fall outside the current release scope are unlikely to be merged.
       `responseBody`/`requestBodyValues` in code, tests, fixtures, examples, or snapshots.
 - [ ] **Docs updated** where relevant (README / examples / inline docs), and any new claim
       is backed by a test or smoke (no unverified promises).
-- [ ] **Scope respected:** change fits the provider surface = **image (generation +
-      editing), video, embeddings, speech, transcription** over the OpenAI-compatible
-      endpoint. No LLM/chat/tool-calling, no inpainting (masks), no `/api/v2` native
-      surface.
+- [ ] **Scope respected:** change fits the provider surface = **chat, image
+      (generation + editing), video, embeddings, speech, transcription** over the
+      OpenAI-compatible endpoint, plus the **web search tools** (the only code that
+      calls the `/api/v2` native surface). No inpainting (masks), no other `/api/v2`
+      endpoints.
 - [ ] No hard-coded model slugs or `latest` versions; dependencies remain pinned.
 
 ## Notes for reviewers
