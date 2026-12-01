@@ -98,7 +98,8 @@ Chat models: `deepseek-v4.1-flash`, `deepseek-v4.1-flash:economy`, `glm-5.3`, `g
 Model differences worth knowing:
 
 - **Images:** every model except `glm-5.3` and `hy3` takes image input (see [Images in chat](#images-in-chat)).
-- **`stopSequences`:** not supported on `glm-5.3` and `gpt-6-luna`.
+- **`stopSequences`:** not supported on `glm-5.3` and `gpt-6-luna`; some other models take them only with thinking off (`reasoning: 'none'`).
+- **`toolChoice`:** `auto` works on every model; `required` or a specific tool only on some. The API answers the others with a 400 that says why.
 - **Structured output:** `glm-5.3` has no `json_schema` mode; the provider works around it (see [below](#tools-and-structured-output)).
 - **No automatic retries after the request may have run:** deAPI does not deduplicate chat requests, so a retry is a new, paid request. The provider therefore marks 5xx answers, timeouts and network errors as not retryable, and the AI SDK does not repeat them; only a 429 rate limit is retried (a 429 for missing balance is not). Retry such errors yourself if you accept paying twice.
 
@@ -173,7 +174,7 @@ const result = await generateText({
 });
 ```
 
-The reasoning comes back as `reasoningText` (and as reasoning parts in `streamText`), and reasoning tokens count as output and are billed. `none` (and `minimal`) turn thinking off, which is the cheapest and fastest choice for simple prompts. Models differ in the levels they accept: `glm-5.3` takes only `low`, `high` and `max` and cannot turn thinking off, and `gpt-6-luna` has no `minimal`. An unsupported level is rejected with a 400 that lists the accepted values. With reasoning on, leave room in `maxOutputTokens`: it includes the reasoning tokens, so a low limit can end the answer before any text arrives.
+The reasoning comes back as `reasoningText` (and as reasoning parts in `streamText`), and reasoning tokens count as output and are billed. `none` turns thinking off on most models, which is the cheapest and fastest choice for simple prompts. Models differ in the levels they accept: `glm-5.3` takes only `low`, `high` and `max` and cannot turn thinking off, and `gpt-6-luna` has no `minimal`. An unsupported level is rejected with a 400 that lists the accepted values. With reasoning on, leave room in `maxOutputTokens`: it includes the reasoning tokens, so a low limit can end the answer before any text arrives.
 
 #### Multi-turn conversations with seed models
 
