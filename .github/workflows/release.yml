@@ -1,6 +1,6 @@
 name: Release (npm trusted publishing)
 
-# Governed, attested publish path for @deapi/ai-sdk-provider (PLAN P0.8).
+# Governed, attested publish path for @deapi/ai-sdk-provider.
 #
 # This is the ONLY supported way to publish — never `npm publish` from a laptop.
 # package.json sets publishConfig.provenance=true, which REQUIRES publishing from
