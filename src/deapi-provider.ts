@@ -91,9 +91,9 @@ const DEAPI_MAX_EMBEDDINGS_PER_CALL = 100;
 /**
  * deAPI provider.
  *
- * A {@link ProviderV4}-compatible provider (AI SDK 7). As of 0.4.0 the surface
+ * A {@link ProviderV4}-compatible provider (AI SDK 7). As of 0.5.0 the surface
  * is CHAT + IMAGE (generation + editing) + VIDEO + EMBEDDINGS + SPEECH +
- * TRANSCRIPTION:
+ * TRANSCRIPTION, plus WEB SEARCH TOOLS:
  *
  * - `deapi(modelId)` / {@link DeAPIProvider.languageModel} /
  *   {@link DeAPIProvider.chatModel}
@@ -102,6 +102,7 @@ const DEAPI_MAX_EMBEDDINGS_PER_CALL = 100;
  * - {@link DeAPIProvider.embeddingModel} / {@link DeAPIProvider.embedding}
  * - {@link DeAPIProvider.speechModel} / {@link DeAPIProvider.speech}
  * - {@link DeAPIProvider.transcriptionModel} / {@link DeAPIProvider.transcription}
+ * - {@link DeAPIProvider.tools} (`webSearch()`, `webContents()`)
  */
 export interface DeAPIProvider extends ProviderV4 {
   readonly specificationVersion: 'v4';

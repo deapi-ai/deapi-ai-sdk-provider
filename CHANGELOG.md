@@ -4,7 +4,7 @@ All notable changes to `@deapi/ai-sdk-provider` are documented here. The project
 follows [semantic versioning](https://semver.org/) (while in `0.x`, a minor
 version may contain breaking changes).
 
-## Unreleased
+## 0.5.0
 
 ### Added
 
@@ -17,16 +17,15 @@ version may contain breaking changes).
   that change the price (`mode`, `limit`, `include`, content options) are set
   in code, not by the model. A failed call is not retried except a plain 429.
   Web search is in limited availability; accounts without access get a 404.
-
 - **Seed reasoning state in multi-turn chats.** `reasoning_details` returned
   by `seed-2.0-lite`, `seed-2.0-pro` and `seed-2.1-turbo` (also in the last
   stream delta) is kept on the reasoning part of the answer and in
   `providerMetadata.deapi.reasoningDetails`, and sent back on that assistant
   message in the next turn when `response.messages` is passed back. A
-  message-level
-  `providerOptions.deapi.reasoningDetails` works too.
-- Without streaming, the chat cost falls back to the `X-DeAPI-Cost` header
-  when the body has no `usage.cost`.
+  message-level `providerOptions.deapi.reasoningDetails` works too.
+- **Chat cost from the `X-DeAPI-Cost` header.** Without streaming, the chat
+  cost falls back to the `X-DeAPI-Cost` response header when the body has no
+  `usage.cost`.
 
 ### Changed
 

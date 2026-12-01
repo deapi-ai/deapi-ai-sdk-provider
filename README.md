@@ -1,6 +1,6 @@
 # @deapi/ai-sdk-provider
 
-OpenAI-compatible inference for open-source models — a community [Vercel AI SDK](https://ai-sdk.dev) provider for [deAPI](https://deapi.ai). Version `0.4.0` targets **AI SDK 7** (specification V4) and covers **chat** (13 open models, with streaming, tools, structured output, reasoning and the cost of every call), **image generation and editing**, **video generation**, **embeddings**, **speech** (text-to-speech), **transcription** (speech-to-text), and **web search tools** for agents.
+OpenAI-compatible inference for open-source models — a community [Vercel AI SDK](https://ai-sdk.dev) provider for [deAPI](https://deapi.ai). Version `0.5.0` targets **AI SDK 7** (specification V4) and covers **chat** (13 open models, with streaming, tools, structured output, reasoning and the cost of every call), **image generation and editing**, **video generation**, **embeddings**, **speech** (text-to-speech), **transcription** (speech-to-text), and **web search tools** for agents.
 
 [![npm version](https://img.shields.io/npm/v/@deapi/ai-sdk-provider.svg)](https://www.npmjs.com/package/@deapi/ai-sdk-provider)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
