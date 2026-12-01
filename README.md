@@ -1,6 +1,6 @@
 # @deapi/ai-sdk-provider
 
-OpenAI-compatible inference for open-source models — a community [Vercel AI SDK](https://ai-sdk.dev) provider for [deAPI](https://deapi.ai). Version `0.4.0` targets **AI SDK 7** (specification V4) and covers **chat** (13 open models, with streaming, tools, structured output, reasoning and the cost of every call), **image generation and editing**, **video generation**, **embeddings**, **speech** (text-to-speech), and **transcription** (speech-to-text).
+OpenAI-compatible inference for open-source models — a community [Vercel AI SDK](https://ai-sdk.dev) provider for [deAPI](https://deapi.ai). Version `0.5.0` targets **AI SDK 7** (specification V4) and covers **chat** (13 open models, with streaming, tools, structured output, reasoning and the cost of every call), **image generation and editing**, **video generation**, **embeddings**, **speech** (text-to-speech), **transcription** (speech-to-text), and **web search tools** for agents.
 
 [![npm version](https://img.shields.io/npm/v/@deapi/ai-sdk-provider.svg)](https://www.npmjs.com/package/@deapi/ai-sdk-provider)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
@@ -74,6 +74,8 @@ The provider exposes both canonical methods and short aliases — all are public
 | `deapi.speechModel(id)` | `deapi.speech(id)` | speech model | `generateSpeech` |
 | `deapi.transcriptionModel(id)` | `deapi.transcription(id)` | transcription model | `transcribe` |
 
+`deapi.tools.webSearch()` and `deapi.tools.webContents()` return AI SDK tools for `generateText` and `streamText` (see [Web search tools](#web-search-tools)).
+
 The examples below use the short aliases.
 
 ## Chat
@@ -93,6 +95,13 @@ console.log(providerMetadata?.deapi?.cost); // USD charged for this call, e.g. 0
 
 Chat models: `deepseek-v4.1-flash`, `deepseek-v4.1-flash:economy`, `glm-5.3`, `glm-5.3-flash`, `gpt-6-luna`, `hy3`, `kimi-k3`, `qwen3.8-flash`, `qwen3.8-max`, `seed-2.0-lite`, `seed-2.0-mini`, `seed-2.0-pro`, `seed-2.1-turbo`. Limits, prices and supported parameters per model are in [deAPI's chat reference](https://docs.deapi.ai/openai-compatibility#chat-completions-llms) and in [`listModels()`](#listing-models).
 
+Model differences worth knowing:
+
+- **Images:** every model except `glm-5.3` and `hy3` takes image input (see [Images in chat](#images-in-chat)).
+- **`stopSequences`:** not supported on `glm-5.3` and `gpt-6-luna`.
+- **Structured output:** `glm-5.3` has no `json_schema` mode; the provider works around it (see [below](#tools-and-structured-output)).
+- **No automatic retries after the request may have run:** deAPI does not deduplicate chat requests, so a retry is a new, paid request. The provider therefore marks 5xx answers, timeouts and network errors as not retryable, and the AI SDK does not repeat them; only a 429 rate limit is retried (a 429 for missing balance is not). Retry such errors yourself if you accept paying twice.
+
 ### Cost of every call
 
 deAPI reports what it charged for each call, in USD, and the provider returns it as `providerMetadata.deapi.cost`, for `generateText` and `streamText` alike. When streaming, the provider always asks for the final usage chunk (`stream_options.include_usage`), which carries the amount:
@@ -108,6 +117,8 @@ const result = streamText({
 for await (const delta of result.textStream) process.stdout.write(delta);
 console.log((await result.providerMetadata)?.deapi?.cost);
 ```
+
+Without streaming, the provider falls back to the `X-DeAPI-Cost` response header when the body carries no `usage.cost`.
 
 ### Tools and structured output
 
@@ -162,7 +173,80 @@ const result = await generateText({
 });
 ```
 
-The reasoning comes back as `reasoningText` (and as reasoning parts in `streamText`), and reasoning tokens count as output and are billed. Models differ in the levels they accept: `glm-5.3` takes only `low`, `high` and `max` and cannot turn thinking off, and `gpt-6-luna` has no `minimal`. An unsupported level is rejected with a 400 that lists the accepted values. With reasoning on, leave room in `maxOutputTokens`: a low limit can end the answer before any text arrives.
+The reasoning comes back as `reasoningText` (and as reasoning parts in `streamText`), and reasoning tokens count as output and are billed. `none` (and `minimal`) turn thinking off, which is the cheapest and fastest choice for simple prompts. Models differ in the levels they accept: `glm-5.3` takes only `low`, `high` and `max` and cannot turn thinking off, and `gpt-6-luna` has no `minimal`. An unsupported level is rejected with a 400 that lists the accepted values. With reasoning on, leave room in `maxOutputTokens`: it includes the reasoning tokens, so a low limit can end the answer before any text arrives.
+
+#### Multi-turn conversations with seed models
+
+`seed-2.0-lite`, `seed-2.0-pro` and `seed-2.1-turbo` return an encrypted reasoning state (`reasoning_details`) that has to come back with their answer in the next turn (`seed-2.0-mini` does not return one). The provider keeps it on the reasoning part of the answer, so passing `response.messages` back is enough:
+
+```ts
+const first = await generateText({ model: deapi('seed-2.1-turbo'), prompt: 'Plan a 3-day trip to Kraków.' });
+
+const second = await generateText({
+  model: deapi('seed-2.1-turbo'),
+  messages: [
+    { role: 'user', content: 'Plan a 3-day trip to Kraków.' },
+    ...first.response.messages, // carries reasoning_details
+    { role: 'user', content: 'Make day 2 rainy-day friendly.' },
+  ],
+});
+```
+
+The same works with `streamText` (`(await result.response).messages`). The state is also available as `providerMetadata.deapi.reasoningDetails`; for messages you store yourself, put it back as `providerOptions: { deapi: { reasoningDetails } }` on the assistant message.
+
+### Images in chat
+
+Models with image input take images as message parts. The provider sends them as base64 data URLs, the form deAPI reads reliably; for an image URL the AI SDK downloads the file first.
+
+```ts
+import { readFile } from 'node:fs/promises';
+
+const { text } = await generateText({
+  model: deapi('qwen3.8-flash'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'What is in this picture?' },
+        { type: 'image', image: await readFile('./photo.jpg'), mediaType: 'image/jpeg' },
+      ],
+    },
+  ],
+});
+```
+
+## Web search tools
+
+`deapi.tools.webSearch()` and `deapi.tools.webContents()` are AI SDK tools: give them to `generateText` or `streamText` and the model can search the web and read pages, with any chat model.
+
+```ts
+import { generateText, stepCountIs } from 'ai';
+import { deapi } from '@deapi/ai-sdk-provider';
+
+const { text, steps } = await generateText({
+  model: deapi('qwen3.8-flash'),
+  prompt: 'What changed in the latest FLUX image model release? Cite your sources.',
+  tools: {
+    webSearch: deapi.tools.webSearch({ mode: 'balanced', limit: 5 }),
+    webContents: deapi.tools.webContents(),
+  },
+  stopWhen: stepCountIs(5),
+});
+
+console.log(text);
+
+// What each web call cost, in USD.
+for (const step of steps) {
+  for (const result of step.toolResults) console.log(result.toolName, result.output.cost);
+}
+```
+
+- **`webSearch`**: the model sends the query (and, optionally, a goal, domain filters and dates); it gets ranked pages with `url`, `title`, the metadata each page has, and by default the passages most relevant to the query (`excerpts`, included in the search price). What changes the price stays with you: `mode` (`quick` or `balanced`), `limit`, and `include` (`text`, `excerpts`, `summary`, `freshnessHours`). `onlyDomains`, `skipDomains` and `country` set by you override the model.
+- **`webContents`**: the model sends URLs (and, optionally, what it is looking for); it gets each page's text by default, or the `text`, `excerpts` and `summary` you choose. Every page comes back with its own `status`: pages that could not be read (`not_found`, `timeout`, `unknown` with a `reason`, …) stay in the result and are not charged.
+- Each tool result carries `cost`: what deAPI charged for that call, in USD. Prices and limits are on deAPI's [Web Search](https://docs.deapi.ai/api/v2/web/search) and [Web Contents](https://docs.deapi.ai/api/v2/web/contents) pages.
+- The tools call deAPI's native API (`https://api.deapi.ai/api/v2/web/search` and `/web/contents`) with the same API key, resolved when a tool runs. They are the only part of this package outside the OpenAI-compatible endpoint, because web search exists only there.
+- Web search is in limited availability; accounts without access get a 404. The tool then throws an `APICallError` saying so.
+- A failed web call is not retried, except a plain 429 rate limit: every call is billed on its own.
 
 ## Listing models
 
@@ -353,7 +437,7 @@ The slugs in this README (`Flux1schnell`, `Flux_2_Klein_4B_BF16`, `ZImageTurbo_I
 
 ## Limitations
 
-- **Chat:** no text completions (`/completions`) and no Responses API; `glm-5.3` gets structured output through `json_object` and a schema in the prompt (see above). Seed models return an encrypted reasoning state (`reasoning_details`) that this provider does not send back on the next turn; multi-turn conversations work, without that continuity.
+- **Chat:** no text completions (`/completions`) and no Responses API; `glm-5.3` gets structured output through `json_object` and a schema in the prompt (see above).
 - **No inpainting.** Image editing takes input images and an instruction; a `mask` throws `UnsupportedFunctionalityError`.
 - **No streaming outside chat.** Image, video, audio and embedding calls return one complete result.
 - **Video:** one first-frame image at most; no last-frame, reference, audio, fps, or seed controls (see above).
@@ -382,11 +466,13 @@ This package adds the cost of every chat call in `providerMetadata`, model listi
 - It must not contain embedded credentials, a query string, or a fragment.
 - The deAPI **native** surface (`/api/v2`) is **rejected** — it is not OpenAI-compatible and cannot be used as the provider's base URL.
 
+The [web search tools](#web-search-tools) are the one exception: they always call `https://api.deapi.ai/api/v2`, independent of `baseURL`.
+
 ## Security
 
 Errors thrown by this provider are AI SDK `APICallError` instances. These carry `responseBody` and `requestBodyValues` (which includes your prompt / input). Do **not** blindly log full error objects in production — they may contain user input. The Bearer API key is never included in error objects or logs.
 
-**The key only goes to deAPI.** The `Authorization` header and your custom `headers` are added only to requests for the origin of the configured `baseURL`. Other requests made through the provider (for example downloading an input image URL) are sent without them.
+**The key only goes to deAPI.** The `Authorization` header and your custom `headers` are added only to requests for the origin of the configured `baseURL`, and, from the web search tools, to `https://api.deapi.ai`. Other requests made through the provider (for example downloading an input image URL) are sent without them.
 
 **No automatic redirect following.** Requests to deAPI use `redirect: 'manual'`, so the provider does **not** auto-follow HTTP redirects (3xx). This prevents your `Bearer` API key from being silently replayed to a different origin via a redirect. A redirect response surfaces as an error rather than being followed.
 

@@ -1,7 +1,7 @@
 {
   "name": "@deapi/ai-sdk-provider",
-  "version": "0.4.0",
-  "description": "Vercel AI SDK provider for deAPI (chat, image generation and editing, video, embeddings, speech, transcription) — OpenAI-compatible inference for open-source models.",
+  "version": "0.5.0",
+  "description": "Vercel AI SDK provider for deAPI (chat, image generation and editing, video, embeddings, speech, transcription, web search tools) — OpenAI-compatible inference for open-source models.",
   "keywords": [
     "ai-sdk",
     "llm",
@@ -16,6 +16,7 @@
     "text-to-speech",
     "transcription",
     "speech-to-text",
+    "web-search",
     "openai-compatible"
   ],
   "author": "deAPI",

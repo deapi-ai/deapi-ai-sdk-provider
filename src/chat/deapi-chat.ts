@@ -1,9 +1,14 @@
 import type {
+  JSONValue,
   LanguageModelV4,
   LanguageModelV4CallOptions,
+  LanguageModelV4Content,
+  LanguageModelV4Prompt,
+  LanguageModelV4StreamPart,
   SharedV4ProviderMetadata,
 } from '@ai-sdk/provider';
 import type { MetadataExtractor } from '@ai-sdk/openai-compatible';
+import { guardRetries } from '../deapi-retry';
 
 /**
  * Known chat model ids on deAPI's OpenAI-compatible surface. The id type stays
@@ -51,7 +56,7 @@ export interface DeAPIChatOptions {
  * Chat models that reject `response_format: json_schema`, matched on the id
  * before any `:` variant suffix. For these the model asks for `json_object`
  * and the schema goes into a system message instead (see
- * {@link withJsonSchemaInstruction}).
+ * {@link withDeAPIChatDefaults}).
  */
 const MODELS_WITHOUT_JSON_SCHEMA: ReadonlySet<string> = new Set(['glm-5.3']);
 
@@ -82,14 +87,138 @@ function schemaToPrompt(
   };
 }
 
+/** `providerMetadata.deapi` / `providerOptions.deapi` as a plain record. */
+function deapiRecord(
+  value: SharedV4ProviderMetadata | undefined,
+): Record<string, JSONValue | undefined> | undefined {
+  return value?.deapi;
+}
+
+/** The `reasoningDetails` array stored under `deapi`, if any. */
+function storedReasoningDetails(
+  value: SharedV4ProviderMetadata | undefined,
+): JSONValue[] | undefined {
+  const details = deapiRecord(value)?.reasoningDetails;
+  return Array.isArray(details) && details.length > 0 ? details : undefined;
+}
+
 /**
- * Wraps a chat model that has no `json_schema` support so structured output
- * still carries the schema (as a system message). All other members are
- * forwarded unchanged.
+ * Sends the encrypted reasoning state back. Some seed models (`seed-2.0-lite`,
+ * `seed-2.0-pro`, `seed-2.1-turbo`) return `reasoning_details` with each answer and expect it unchanged on that
+ * assistant message in the next turn. The provider keeps it on the reasoning
+ * part (`providerMetadata.deapi.reasoningDetails`), which the AI SDK carries
+ * into `response.messages`; here it goes back onto the assistant message as
+ * `reasoning_details`. A message-level `providerOptions.deapi.reasoningDetails`
+ * works too, for messages stored by hand.
  */
-export function withJsonSchemaInstruction(
+function sendReasoningDetailsBack(
+  options: LanguageModelV4CallOptions,
+): LanguageModelV4CallOptions {
+  let changed = false;
+  const prompt = options.prompt.map((message) => {
+    if (message.role !== 'assistant') return message;
+    const details = [
+      ...(storedReasoningDetails(message.providerOptions) ?? []),
+      ...message.content.flatMap((part) =>
+        part.type === 'reasoning'
+          ? (storedReasoningDetails(part.providerOptions) ?? [])
+          : [],
+      ),
+    ];
+    if (details.length === 0) return message;
+    changed = true;
+    return {
+      ...message,
+      providerOptions: {
+        ...message.providerOptions,
+        openaiCompatible: {
+          ...message.providerOptions?.openaiCompatible,
+          reasoning_details: details,
+        },
+      },
+    };
+  }) as LanguageModelV4Prompt;
+  return changed ? { ...options, prompt } : options;
+}
+
+/**
+ * Puts `providerMetadata.deapi.reasoningDetails` (read from the response by
+ * {@link deapiChatMetadataExtractor}) on the reasoning part, so the AI SDK
+ * keeps it in `response.messages` for the next turn. Adds an empty reasoning
+ * part when the answer carried the state without reasoning text.
+ */
+function attachReasoningDetails(
+  content: LanguageModelV4Content[],
+  details: JSONValue[],
+): LanguageModelV4Content[] {
+  const index = content.findIndex((part) => part.type === 'reasoning');
+  if (index === -1) {
+    return [
+      {
+        type: 'reasoning',
+        text: '',
+        providerMetadata: { deapi: { reasoningDetails: details } },
+      },
+      ...content,
+    ];
+  }
+  return content.map((part, i) =>
+    i === index && part.type === 'reasoning'
+      ? {
+          ...part,
+          providerMetadata: {
+            ...part.providerMetadata,
+            deapi: {
+              ...deapiRecord(part.providerMetadata),
+              reasoningDetails: details,
+            },
+          },
+        }
+      : part,
+  );
+}
+
+/**
+ * Falls back to the `X-DeAPI-Cost` header (USD) when a non-streaming answer
+ * has no `usage.cost` in its body.
+ */
+function costFromHeader(
+  headers: Record<string, string | undefined> | undefined,
+): number | undefined {
+  const raw = headers?.['x-deapi-cost']?.trim();
+  if (!raw) return undefined;
+  const cost = Number(raw);
+  return Number.isFinite(cost) ? cost : undefined;
+}
+
+/** Stream part id of the reasoning part that carries `reasoningDetails`. */
+const REASONING_STATE_PART_ID = 'deapi-reasoning-details';
+
+/**
+ * Wraps a deAPI chat model:
+ *
+ * - models without `json_schema` support get the schema of a structured-output
+ *   call as a system message (see {@link schemaToPrompt});
+ * - `reasoning_details` (some seed models) is kept on the reasoning part and sent
+ *   back on the assistant message in the next turn;
+ * - a non-streaming answer without `usage.cost` takes the cost from the
+ *   `X-DeAPI-Cost` header;
+ * - failed calls are retryable only on a 429 rate limit (see
+ *   `guardRetries`).
+ *
+ * All other members are forwarded unchanged.
+ */
+export function withDeAPIChatDefaults(
   model: LanguageModelV4,
+  { jsonSchema }: { jsonSchema: boolean },
 ): LanguageModelV4 {
+  const prepare = (
+    options: LanguageModelV4CallOptions,
+  ): LanguageModelV4CallOptions => {
+    const withState = sendReasoningDetailsBack(options);
+    return jsonSchema ? withState : schemaToPrompt(withState);
+  };
+
   return {
     specificationVersion: model.specificationVersion,
     provider: model.provider,
@@ -97,8 +226,53 @@ export function withJsonSchemaInstruction(
     get supportedUrls() {
       return model.supportedUrls;
     },
-    doGenerate: (options) => model.doGenerate(schemaToPrompt(options)),
-    doStream: (options) => model.doStream(schemaToPrompt(options)),
+    async doGenerate(options) {
+      const result = await guardRetries(() => model.doGenerate(prepare(options)));
+      let { content, providerMetadata } = result;
+
+      const details = storedReasoningDetails(providerMetadata);
+      if (details) content = attachReasoningDetails(content, details);
+
+      if (deapiRecord(providerMetadata)?.cost === undefined) {
+        const cost = costFromHeader(result.response?.headers);
+        if (cost !== undefined) {
+          providerMetadata = {
+            ...providerMetadata,
+            deapi: { ...deapiRecord(providerMetadata), cost },
+          };
+        }
+      }
+      return { ...result, content, providerMetadata };
+    },
+    async doStream(options) {
+      const result = await guardRetries(() => model.doStream(prepare(options)));
+      // reasoning_details arrives with the last delta, after the reasoning
+      // text has ended, so it gets a reasoning part of its own just before
+      // the finish part.
+      const stream = result.stream.pipeThrough(
+        new TransformStream<LanguageModelV4StreamPart, LanguageModelV4StreamPart>({
+          transform(part, controller) {
+            const details =
+              part.type === 'finish'
+                ? storedReasoningDetails(part.providerMetadata)
+                : undefined;
+            if (details) {
+              controller.enqueue({
+                type: 'reasoning-start',
+                id: REASONING_STATE_PART_ID,
+              });
+              controller.enqueue({
+                type: 'reasoning-end',
+                id: REASONING_STATE_PART_ID,
+                providerMetadata: { deapi: { reasoningDetails: details } },
+              });
+            }
+            controller.enqueue(part);
+          },
+        }),
+      );
+      return { ...result, stream };
+    },
   };
 }
 
@@ -111,10 +285,38 @@ function costOf(value: unknown): number | undefined {
   return typeof cost === 'number' && Number.isFinite(cost) ? cost : undefined;
 }
 
+/**
+ * Reads `reasoning_details` from the first choice of a response body
+ * (`message`) or stream chunk (`delta`).
+ */
+function reasoningDetailsOf(
+  value: unknown,
+  key: 'message' | 'delta',
+): JSONValue[] | undefined {
+  if (value == null || typeof value !== 'object') return undefined;
+  const choices = (value as { choices?: unknown }).choices;
+  if (!Array.isArray(choices)) return undefined;
+  const first: unknown = choices[0];
+  if (first == null || typeof first !== 'object') return undefined;
+  const entry = (first as Record<string, unknown>)[key];
+  if (entry == null || typeof entry !== 'object') return undefined;
+  const details = (entry as { reasoning_details?: unknown }).reasoning_details;
+  return Array.isArray(details) && details.length > 0
+    ? (details as JSONValue[])
+    : undefined;
+}
+
 function metadata(
   cost: number | undefined,
+  reasoningDetails: JSONValue[] | undefined,
 ): SharedV4ProviderMetadata | undefined {
-  return cost === undefined ? undefined : { deapi: { cost } };
+  if (cost === undefined && reasoningDetails === undefined) return undefined;
+  return {
+    deapi: {
+      ...(cost === undefined ? {} : { cost }),
+      ...(reasoningDetails === undefined ? {} : { reasoningDetails }),
+    },
+  };
 }
 
 /**
@@ -122,19 +324,25 @@ function metadata(
  * `providerMetadata.deapi.cost` (USD). deAPI reports it as `usage.cost` in the
  * response body and, when streaming, in the final usage chunk (the model always
  * asks for that chunk with `stream_options.include_usage`).
+ *
+ * Also reads the encrypted reasoning state of some seed models
+ * (`reasoning_details`) into `providerMetadata.deapi.reasoningDetails`;
+ * {@link withDeAPIChatDefaults} moves it onto the reasoning part.
  */
 export const deapiChatMetadataExtractor: MetadataExtractor = {
   async extractMetadata({ parsedBody }) {
-    return metadata(costOf(parsedBody));
+    return metadata(costOf(parsedBody), reasoningDetailsOf(parsedBody, 'message'));
   },
   createStreamExtractor() {
     let cost: number | undefined;
+    const details: JSONValue[] = [];
     return {
       processChunk(parsedChunk: unknown) {
         cost = costOf(parsedChunk) ?? cost;
+        details.push(...(reasoningDetailsOf(parsedChunk, 'delta') ?? []));
       },
       buildMetadata() {
-        return metadata(cost);
+        return metadata(cost, details.length > 0 ? details : undefined);
       },
     };
   },

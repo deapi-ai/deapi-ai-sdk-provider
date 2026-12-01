@@ -4,6 +4,44 @@ All notable changes to `@deapi/ai-sdk-provider` are documented here. The project
 follows [semantic versioning](https://semver.org/) (while in `0.x`, a minor
 version may contain breaking changes).
 
+## 0.5.0
+
+### Added
+
+- **Web search tools.** `deapi.tools.webSearch()` and
+  `deapi.tools.webContents()` return AI SDK tools for `generateText` and
+  `streamText`: the model searches the web and reads pages through deAPI's
+  native web endpoints (`/api/v2/web/search`, `/api/v2/web/contents`) with the
+  same API key. Each result carries the `cost` of the call; web contents keep
+  pages that could not be read with their `status` (and `reason`). Settings
+  that change the price (`mode`, `limit`, `include`, content options) are set
+  in code, not by the model. A failed call is not retried except a plain 429.
+  Web search is in limited availability; accounts without access get a 404.
+- **Seed reasoning state in multi-turn chats.** `reasoning_details` returned
+  by `seed-2.0-lite`, `seed-2.0-pro` and `seed-2.1-turbo` (also in the last
+  stream delta) is kept on the reasoning part of the answer and in
+  `providerMetadata.deapi.reasoningDetails`, and sent back on that assistant
+  message in the next turn when `response.messages` is passed back. A
+  message-level `providerOptions.deapi.reasoningDetails` works too.
+- **Chat cost from the `X-DeAPI-Cost` header.** Without streaming, the chat
+  cost falls back to the `X-DeAPI-Cost` response header when the body has no
+  `usage.cost`.
+
+### Changed
+
+- **Chat calls are no longer retried after they may have run.** deAPI bills
+  every chat request and does not deduplicate retries, so 5xx answers,
+  timeouts and network errors from chat now come back with
+  `isRetryable: false` and the AI SDK does not repeat them. A 429 rate limit
+  is still retried; a 429 for missing balance is not.
+
+### Documentation
+
+- README chat section: models without image input (`glm-5.3`, `hy3`), image
+  input as base64 data URLs, `stopSequences` not supported on `glm-5.3` and
+  `gpt-6-luna`, `none` to turn reasoning off, `maxOutputTokens` including
+  reasoning tokens, and which chat errors are retried.
+
 ## 0.4.0
 
 ### Added
