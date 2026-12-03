@@ -18,6 +18,7 @@ import { guardRetries } from '../deapi-retry';
 export type DeAPIChatModelId =
   | 'deepseek-v4.1-flash'
   | 'deepseek-v4.1-flash:economy'
+  | 'gemini-3.8-flash'
   | 'glm-5.3'
   | 'glm-5.3-flash'
   | 'gpt-6-luna'
@@ -103,8 +104,8 @@ function storedReasoningDetails(
 }
 
 /**
- * Sends the encrypted reasoning state back. Some seed models (`seed-2.0-lite`,
- * `seed-2.0-pro`, `seed-2.1-turbo`) return `reasoning_details` with each answer and expect it unchanged on that
+ * Sends the encrypted reasoning state back. Some models (`seed-2.0-lite`, `seed-2.0-pro`,
+ * `seed-2.1-turbo`, `gemini-3.8-flash`) return `reasoning_details` with each answer and expect it unchanged on that
  * assistant message in the next turn. The provider keeps it on the reasoning
  * part (`providerMetadata.deapi.reasoningDetails`), which the AI SDK carries
  * into `response.messages`; here it goes back onto the assistant message as

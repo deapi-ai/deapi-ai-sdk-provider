@@ -93,7 +93,7 @@ console.log(text);
 console.log(providerMetadata?.deapi?.cost); // USD charged for this call, e.g. 0.00000473
 ```
 
-Chat models: `deepseek-v4.1-flash`, `deepseek-v4.1-flash:economy`, `glm-5.3`, `glm-5.3-flash`, `gpt-6-luna`, `hy3`, `kimi-k3`, `qwen3.8-flash`, `qwen3.8-max`, `seed-2.0-lite`, `seed-2.0-mini`, `seed-2.0-pro`, `seed-2.1-turbo`. Limits, prices and supported parameters per model are in [deAPI's chat reference](https://docs.deapi.ai/openai-compatibility#chat-completions-llms) and in [`listModels()`](#listing-models).
+Chat models: `deepseek-v4.1-flash`, `deepseek-v4.1-flash:economy`, `gemini-3.8-flash`, `glm-5.3`, `glm-5.3-flash`, `gpt-6-luna`, `hy3`, `kimi-k3`, `qwen3.8-flash`, `qwen3.8-max`, `seed-2.0-lite`, `seed-2.0-mini`, `seed-2.0-pro`, `seed-2.1-turbo`. Limits, prices and supported parameters per model are in [deAPI's chat reference](https://docs.deapi.ai/openai-compatibility#chat-completions-llms) and in [`listModels()`](#listing-models).
 
 Model differences worth knowing:
 
@@ -174,7 +174,7 @@ const result = await generateText({
 });
 ```
 
-The reasoning comes back as `reasoningText` (and as reasoning parts in `streamText`), and reasoning tokens count as output and are billed. `none` turns thinking off on most models, which is the cheapest and fastest choice for simple prompts. Models differ in the levels they accept: `glm-5.3` takes only `low`, `high` and `max` and cannot turn thinking off, and `gpt-6-luna` has no `minimal`. An unsupported level is rejected with a 400 that lists the accepted values. With reasoning on, leave room in `maxOutputTokens`: it includes the reasoning tokens, so a low limit can end the answer before any text arrives.
+The reasoning comes back as `reasoningText` (and as reasoning parts in `streamText`), and reasoning tokens count as output and are billed. `none` turns thinking off on most models, which is the cheapest and fastest choice for simple prompts. Models differ in the levels they accept: `glm-5.3` takes only `low`, `high` and `max` and cannot turn thinking off, and `gpt-6-luna` has no `minimal`, and `gemini-3.8-flash` has no `none` (it cannot turn thinking off). An unsupported level is rejected with a 400 that lists the accepted values. With reasoning on, leave room in `maxOutputTokens`: it includes the reasoning tokens, so a low limit can end the answer before any text arrives.
 
 #### Multi-turn conversations with seed models
 
