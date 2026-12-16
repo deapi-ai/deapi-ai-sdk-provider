@@ -187,7 +187,7 @@ describe('generateText', () => {
     expect(result.toolCalls[0]?.input).toEqual({ city: 'Warsaw' });
   });
 
-  it('asks for json_schema, except on glm-5.3 which only takes json_object', async () => {
+  it('asks for json_schema, except on glm-5.3 and minimax-m4 which only take json_object', async () => {
     const schema = jsonSchema<{ answer: number }>({
       type: 'object',
       properties: { answer: { type: 'number' } },
@@ -218,6 +218,10 @@ describe('generateText', () => {
     expect(messages.at(-1)).toEqual({ role: 'user', content: 'x' });
     expect(glm.warnings ?? []).toEqual([]);
     expect(glm.output).toEqual({ answer: 208 });
+
+    const minimax = await generateText({ model: deapi('minimax-m4'), prompt: 'x', output: Output.object({ schema }) });
+    expect(sentBody(fetchMock).response_format).toEqual({ type: 'json_object' });
+    expect(minimax.output).toEqual({ answer: 208 });
   });
 
   it('keeps the schema in the prompt for a :variant of a model without json_schema, and its name/description', async () => {

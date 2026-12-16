@@ -93,14 +93,14 @@ console.log(text);
 console.log(providerMetadata?.deapi?.cost); // USD charged for this call, e.g. 0.00000473
 ```
 
-Chat models: `deepseek-v4.1-flash`, `deepseek-v4.1-flash:economy`, `gemini-3.8-flash`, `glm-5.3`, `glm-5.3-flash`, `gpt-6-luna`, `hy3`, `kimi-k3`, `qwen3.8-flash`, `qwen3.8-max`, `seed-2.0-lite`, `seed-2.0-mini`, `seed-2.0-pro`, `seed-2.1-turbo`. Limits, prices and supported parameters per model are in [deAPI's chat reference](https://docs.deapi.ai/openai-compatibility#chat-completions-llms) and in [`listModels()`](#listing-models).
+Chat models: `deepseek-v4.1-flash`, `deepseek-v4.1-flash-1017`, `deepseek-v4.1-flash:economy`, `gemini-3.8-flash`, `glm-5.3`, `glm-5.3-flash`, `glm-5.4`, `gpt-6-luna`, `hy4`, `hy4-flash`, `kimi-k3`, `kimi-k3.1-pro`, `mimo-v2.6-flash`, `minimax-m3.1-flash`, `minimax-m4`, `qwen3.8-flash`, `qwen3.8-max`, `qwen4-max`, `seed-2.0-lite`, `seed-2.0-mini`, `seed-2.0-pro`, `seed-2.1-turbo`. `hy3` retires on 30 December 2026 (from then on it answers `410 model_retired`); use `hy4-flash` instead. Limits, prices and supported parameters per model are in [deAPI's chat reference](https://docs.deapi.ai/openai-compatibility#chat-completions-llms) and in [`listModels()`](#listing-models).
 
 Model differences worth knowing:
 
-- **Images:** every model except `glm-5.3` and `hy3` takes image input (see [Images in chat](#images-in-chat)).
-- **`stopSequences`:** not supported on `glm-5.3` and `gpt-6-luna`; some other models take them only with thinking off (`reasoning: 'none'`).
+- **Images:** every model except `glm-5.3` and `glm-5.4` takes image input (see [Images in chat](#images-in-chat)).
+- **`stopSequences`:** not supported on `glm-5.3`, `gpt-6-luna`, `mimo-v2.6-flash` and `minimax-m4`; some other models take them only with thinking off (`reasoning: 'none'`).
 - **`toolChoice`:** `auto` works on every model; `required` or a specific tool only on some. The API answers the others with a 400 that says why.
-- **Structured output:** `glm-5.3` has no `json_schema` mode; the provider works around it (see [below](#tools-and-structured-output)).
+- **Structured output:** `glm-5.3` and `minimax-m4` have no `json_schema` mode; the provider works around it (see [below](#tools-and-structured-output)). `minimax-m3.1-flash` takes no `response_format` at all, so it has no structured output.
 - **No automatic retries after the request may have run:** deAPI does not deduplicate chat requests, so a retry is a new, paid request. The provider therefore marks 5xx answers, timeouts and network errors as not retryable, and the AI SDK does not repeat them; only a 429 rate limit is retried (a 429 for missing balance is not). Retry such errors yourself if you accept paying twice.
 
 ### Cost of every call
@@ -146,7 +146,7 @@ const { output } = await generateText({
 // output: { minutes: 208 }
 ```
 
-Structured output uses `response_format: json_schema`. `glm-5.3` does not accept it, so for that model the provider asks for `json_object` and adds the schema to the prompt as a system message.
+Structured output uses `response_format: json_schema`. `glm-5.3` and `minimax-m4` do not accept it, so for these models the provider asks for `json_object` and adds the schema to the prompt as a system message.
 
 ### Reasoning
 
@@ -174,7 +174,7 @@ const result = await generateText({
 });
 ```
 
-The reasoning comes back as `reasoningText` (and as reasoning parts in `streamText`), and reasoning tokens count as output and are billed. `none` turns thinking off on most models, which is the cheapest and fastest choice for simple prompts. Models differ in the levels they accept: `glm-5.3` takes only `low`, `high` and `max` and cannot turn thinking off, and `gpt-6-luna` has no `minimal`, and `gemini-3.8-flash` has no `none` (it cannot turn thinking off). An unsupported level is rejected with a 400 that lists the accepted values. With reasoning on, leave room in `maxOutputTokens`: it includes the reasoning tokens, so a low limit can end the answer before any text arrives.
+The reasoning comes back as `reasoningText` (and as reasoning parts in `streamText`), and reasoning tokens count as output and are billed. `none` turns thinking off on most models, which is the cheapest and fastest choice for simple prompts. Models differ in the levels they accept: `glm-5.3` takes only `low`, `high` and `max` and cannot turn thinking off, and `gpt-6-luna` has no `minimal`, and `gemini-3.8-flash` has no `none` (it cannot turn thinking off); the same goes for `glm-5.4`, `minimax-m3.1-flash`, `mimo-v2.6-flash` and `minimax-m4`, while `kimi-k3.1-pro` accepts `none` but keeps thinking. An unsupported level is rejected with a 400 that lists the accepted values. With reasoning on, leave room in `maxOutputTokens`: it includes the reasoning tokens, so a low limit can end the answer before any text arrives.
 
 #### Multi-turn conversations with seed models
 
@@ -438,7 +438,7 @@ The slugs in this README (`Flux1schnell`, `Flux_2_Klein_4B_BF16`, `ZImageTurbo_I
 
 ## Limitations
 
-- **Chat:** no text completions (`/completions`) and no Responses API; `glm-5.3` gets structured output through `json_object` and a schema in the prompt (see above).
+- **Chat:** no text completions (`/completions`) and no Responses API; `glm-5.3` and `minimax-m4` get structured output through `json_object` and a schema in the prompt (see above).
 - **No inpainting.** Image editing takes input images and an instruction; a `mask` throws `UnsupportedFunctionalityError`.
 - **No streaming outside chat.** Image, video, audio and embedding calls return one complete result.
 - **Video:** one first-frame image at most; no last-frame, reference, audio, fps, or seed controls (see above).
