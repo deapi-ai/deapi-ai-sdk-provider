@@ -4,6 +4,23 @@ All notable changes to `@deapi/ai-sdk-provider` are documented here. The project
 follows [semantic versioning](https://semver.org/) (while in `0.x`, a minor
 version may contain breaking changes).
 
+## 0.5.1
+
+### Added
+
+- **Nine chat models** that deAPI added on 16 December 2026 are in the model
+  ID type: `deepseek-v4.1-flash-1017`, `glm-5.4`, `hy4`, `hy4-flash`,
+  `kimi-k3.1-pro`, `mimo-v2.6-flash`, `minimax-m3.1-flash`, `minimax-m4` and
+  `qwen4-max` (23 chat models in all). The README lists their limits.
+
+### Changed
+
+- **Structured output on `minimax-m4`** asks for `json_object` and puts the
+  schema in a system message, as on `glm-5.3`, because the model rejects
+  `json_schema`.
+- **`hy3` retires on 30 December 2026.** From then on deAPI answers
+  `410 model_retired` for it; use `hy4-flash`.
+
 ## 0.5.0
 
 ### Added
