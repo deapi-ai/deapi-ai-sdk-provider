@@ -17,15 +17,24 @@ import { guardRetries } from '../deapi-retry';
  */
 export type DeAPIChatModelId =
   | 'deepseek-v4.1-flash'
+  | 'deepseek-v4.1-flash-1017'
   | 'deepseek-v4.1-flash:economy'
   | 'gemini-3.8-flash'
   | 'glm-5.3'
   | 'glm-5.3-flash'
+  | 'glm-5.4'
   | 'gpt-6-luna'
-  | 'hy3'
+  | 'hy3' // retiring on 30 December 2026: use 'hy4-flash'
+  | 'hy4'
+  | 'hy4-flash'
   | 'kimi-k3'
+  | 'kimi-k3.1-pro'
+  | 'mimo-v2.6-flash'
+  | 'minimax-m3.1-flash'
+  | 'minimax-m4'
   | 'qwen3.8-flash'
   | 'qwen3.8-max'
+  | 'qwen4-max'
   | 'seed-2.0-lite'
   | 'seed-2.0-mini'
   | 'seed-2.0-pro'
@@ -59,7 +68,7 @@ export interface DeAPIChatOptions {
  * and the schema goes into a system message instead (see
  * {@link withDeAPIChatDefaults}).
  */
-const MODELS_WITHOUT_JSON_SCHEMA: ReadonlySet<string> = new Set(['glm-5.3']);
+const MODELS_WITHOUT_JSON_SCHEMA: ReadonlySet<string> = new Set(['glm-5.3', 'minimax-m4']);
 
 export function supportsJsonSchema(modelId: string): boolean {
   return !MODELS_WITHOUT_JSON_SCHEMA.has(modelId.replace(/:.*/s, ''));
